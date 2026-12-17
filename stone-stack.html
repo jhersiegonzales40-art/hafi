@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Stone Stack: a Borobudur game</title>
+<meta name="claude:search" content="Stone Stack is a small browser game about Borobudur Temple in Central Java, Indonesia. Move a platform to catch falling stone blocks and build the temple terraces level by level, avoid cracked rocks, and read a fun fact after each level. Works with taps, arrow keys and dragging. Similar to a catch-the-falling-objects arcade game, in stone gray, moss green and saffron gold.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600&family=Nunito+Sans:wght@400;700&display=swap">
+<style>
+:root{--bg:#F6F0E1;--fg:#2E3A33;--btn:#2E3A33;--btnfg:#F6F0E1;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1F2722;--fg:#F1EAD6;--btn:#E0A21B;--btnfg:#2E3A33}}
+:root[data-theme="dark"]{--bg:#1F2722;--fg:#F1EAD6;--btn:#E0A21B;--btnfg:#2E3A33}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:'Nunito Sans',system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px}
+h1{font-family:Fraunces,Georgia,serif;font-weight:600;font-size:30px;margin:0}
+#hud{font-weight:700;font-size:16px;display:flex;gap:20px}
+.wrap{position:relative;width:100%;max-width:380px}
+canvas{width:100%;display:block;border-radius:12px;touch-action:none;background:#F3D9A4}
+#ov{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:14px;padding:24px;background:rgba(36,46,40,.92);color:#F6F0E1;border-radius:12px}
+#ov[hidden]{display:none}
+#ov h2{font-family:Fraunces,Georgia,serif;font-size:28px;margin:0}
+#ov p{margin:0;line-height:1.5;font-size:17px;max-width:30ch}
+button{font:inherit;font-weight:700;min-height:48px;min-width:48px;border:0;border-radius:8px;padding:0 20px;background:var(--btn);color:var(--btnfg);cursor:pointer}
+#ov button{background:#E0A21B;color:#2E3A33}
+button:focus-visible{outline:3px solid #E0A21B;outline-offset:2px}
+#pad{display:flex;gap:12px;width:100%;max-width:380px}
+#pad button{flex:1;font-size:22px}
+.badge{width:100px;height:100px;border-radius:50%;border:4px solid #E0A21B;display:flex;align-items:center;justify-content:center;font-family:Fraunces,Georgia,serif;font-size:16px;padding:8px;color:#E0A21B;box-sizing:border-box}
+small{max-width:380px;text-align:center;line-height:1.5}
+</style>
+</head>
+<body>
+<h1>Stone Stack</h1>
+<div id="hud"><span id="hs"></span><span id="hl"></span><span id="hv"></span></div>
+<div class="wrap">
+<canvas id="c" width="360" height="600" role="img" aria-label="Game area: catch falling stones to build the terraces of Borobudur"></canvas>
+<div id="ov"></div>
+</div>
+<div id="pad"><button id="bl" aria-label="Move left">Left</button><button id="br" aria-label="Move right">Right</button></div>
+<small>Use the buttons, the arrow keys or drag on the game. Borobudur is a living place of worship, so learn about it with respect.</small>
+<script>
+const cv=document.getElementById('c'),x=cv.getContext('2d'),ov=document.getElementById('ov');
+const W=360,H=600,GY=590,TH=16,BW=18,PY=470,PW=90,TIERS=[12,10,8,6,4];
+const FACTS=[
+'Borobudur has three levels: Kamadhatu (the world of desire), Rupadhatu (the world of forms) and Arupadhatu (the world beyond form).',
+'The walls and balustrades are covered with more than 2,600 carved relief panels that tell stories in stone.',
+'Seventy-two bell-shaped stupas surround the central stupa, and each one holds a seated Buddha statue.',
+'Borobudur was built in the 8th and 9th centuries from blocks of volcanic stone called andesite.'];
+let s,last=0,run=false,keys={l:0,r:0};
+function reset(){s={x:W/2,lv:0,got:0,score:0,lives:3,items:[],t:0,flash:0}}
+function show(title,text,btn,fn,badge){
+ov.innerHTML='<h2>'+title+'</h2>'+(badge?'<div class="badge">'+badge+'</div>':'')+'<p>'+text+'</p><button id="go">'+btn+'</button>';
+ov.hidden=false;run=false;
+document.getElementById('go').onclick=function(){ov.hidden=true;fn()};
+}
+function resume(){run=true;last=performance.now();requestAnimationFrame(loop)}
+function start(){reset();resume()}
+function end(win){
+const n=win?'Master Builder':s.lv>=2?'Terrace Builder':'Stone Gatherer';
+show(win?'Temple complete!':'Game over','Score: '+s.score+'. Borobudur is a living place of worship. Keep learning about it with curiosity and respect.','Play again',start,n);
+}
+function catchStone(){
+s.got++;s.score+=10;
+if(s.got>=TIERS[s.lv]){
+s.lv++;s.got=0;s.items=[];
+if(s.lv>=TIERS.length)end(true);
+else show('Level '+s.lv+' complete',FACTS[s.lv-1],'Continue',resume);
+}
+}
+function hit(){s.lives--;s.flash=12;if(s.lives<=0)end(false)}
+function update(d){
+s.x=Math.max(PW/2,Math.min(W-PW/2,s.x+(keys.r-keys.l)*6*d));
+s.t+=d;
+if(s.t>Math.max(22,58-7*s.lv)){s.t=0;s.items.push({x:16+Math.random()*(W-32),y:-16,bad:Math.random()<.25,v:2+.6*s.lv+Math.random()*.6})}
+for(let i=s.items.length-1;i>=0;i--){
+const o=s.items[i];o.y+=o.v*d;
+if(o.y+8>=PY&&o.y<=PY+12&&Math.abs(o.x-s.x)<PW/2+12){s.items.splice(i,1);if(o.bad)hit();else catchStone();if(!run)return}
+else if(o.y>H)s.items.splice(i,1);
+}
+if(s.flash>0)s.flash-=d;
+}
+function hud(){
+document.getElementById('hs').textContent='Score '+s.score;
+document.getElementById('hl').textContent='Level '+Math.min(s.lv+1,TIERS.length);
+document.getElementById('hv').textContent='Lives '+Math.max(s.lives,0);
+}
+function draw(){
+x.fillStyle=s.flash>0?'#E8B4A0':'#F3D9A4';x.fillRect(0,0,W,H);
+x.fillStyle='#E0A21B';x.beginPath();x.arc(W/2,380,70,0,7);x.fill();
+x.fillStyle='#8FA37A';x.beginPath();x.moveTo(0,520);x.lineTo(90,450);x.lineTo(180,520);x.lineTo(270,430);x.lineTo(360,510);x.lineTo(360,H);x.lineTo(0,H);x.fill();
+x.fillStyle='#6B8E4E';x.fillRect(0,GY-6,W,H-GY+6);
+TIERS.forEach(function(n,i){
+const c=i<s.lv?n:i===s.lv?s.got:0;
+for(let j=0;j<c;j++){x.fillStyle='#8E9189';x.fillRect((W-n*BW)/2+j*BW,GY-(i+1)*TH,BW-1,TH-1)}
+});
+x.fillStyle='#8A6A3C';x.fillRect(s.x-PW/2,PY,PW,12);
+s.items.forEach(function(o){
+if(o.bad){x.fillStyle='#4A3F3A';x.fillRect(o.x-13,o.y-8,26,16);x.strokeStyle='#F6F0E1';x.lineWidth=2;x.beginPath();x.moveTo(o.x-6,o.y-8);x.lineTo(o.x,o.y);x.lineTo(o.x-3,o.y+8);x.stroke()}
+else{x.fillStyle='#A8AAA2';x.fillRect(o.x-13,o.y-8,26,16);x.strokeStyle='#6E716A';x.lineWidth=1;x.strokeRect(o.x-13,o.y-8,26,16)}
+});
+hud();
+}
+function loop(n){
+if(!run)return;
+const d=Math.min(2,(n-last)/16.67);last=n;
+update(d);draw();
+requestAnimationFrame(loop);
+}
+addEventListener('keydown',function(e){if(e.key==='ArrowLeft')keys.l=1;if(e.key==='ArrowRight')keys.r=1});
+addEventListener('keyup',function(e){if(e.key==='ArrowLeft')keys.l=0;if(e.key==='ArrowRight')keys.r=0});
+[['bl','l'],['br','r']].forEach(function(p){
+const b=document.getElementById(p[0]);
+b.addEventListener('pointerdown',function(e){e.preventDefault();keys[p[1]]=1});
+['pointerup','pointerleave','pointercancel'].forEach(function(t){b.addEventListener(t,function(){keys[p[1]]=0})});
+});
+function drag(e){if(!run)return;const r=cv.getBoundingClientRect();s.x=Math.max(PW/2,Math.min(W-PW/2,(e.clientX-r.left)/r.width*W))}
+cv.addEventListener('pointerdown',drag);
+cv.addEventListener('pointermove',function(e){if(e.buttons)drag(e)});
+reset();draw();
+show('Stone Stack','Move the platform to catch falling stones and build the terraces of Borobudur. Avoid the cracked rocks. You have 3 lives.','Start',start);
+</script>
+</body>
+</html>
